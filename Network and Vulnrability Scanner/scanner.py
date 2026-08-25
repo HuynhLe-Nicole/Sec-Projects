@@ -1,5 +1,6 @@
 from scapy.all import ARP, Ether, srp, conf
 import socket
+import ssl
 
 # Hide Scapy's extra print messages
 conf.verb = 0
@@ -43,17 +44,22 @@ def find_open_ports(ip):
 
 def check_service(ip, port):
     """Connect and read what the service says about itself (banner)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(2)
         sock.connect((ip, port))
+
+        if port == 443:
+            context = ssl.create_default_context()
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            sock = context.wrap_socket(sock, server_hostname=ip)
 
         # Web ports need a small request before they reply
         if port in [80, 8080, 443]:
             sock.send(b"HEAD / HTTP/1.1\r\nHost: " + ip.encode() + b"\r\n\r\n")
 
         banner = sock.recv(1024).decode("utf-8", errors="ignore").strip()
-        sock.close()
 
         # Flag a few well-known outdated versions
         if "Microsoft-IIS/6.0" in banner or "Apache/2.2" in banner:
@@ -66,6 +72,8 @@ def check_service(ip, port):
 
     except Exception:
         return "Open, but couldn't read service info"
+    finally:
+        sock.close()
 
 
 # ---------- Main program ----------
